@@ -213,6 +213,51 @@ Supported transports:
 MCP clients are scoped to a response or inspection request and always closed
 after completion, failure, or interruption.
 
+## Vercel AI SDK Usage
+
+NeoCode is built on the [Vercel AI SDK](https://ai-sdk.dev). The core `ai`
+package, the React bindings, provider packages, and the MCP client package are
+used as follows.
+
+### `ai` (core SDK)
+
+| Function / Type | Where | Purpose |
+| --- | --- | --- |
+| `tool()` | `packages/shared/src/schemas.ts` | Defines the typed tool contracts (`readFile`, `listDirectory`, `glob`, `grep`, `writeFile`, `editFile`, `bash`) with Zod input schemas and model-facing descriptions. PLAN mode exposes only the read-only subset; BUILD mode exposes everything. |
+| `streamText()` | `packages/server/src/routes/chat.ts` | Runs the chat completion against the resolved provider model with the system prompt, tools, and provider options; streams tokens, reasoning, and tool calls. Its `onFinish` captures `totalUsage` for billing. |
+| `convertToModelMessages()` | `packages/server/src/routes/chat.ts` | Converts persisted `UIMessage` history into provider-agnostic model messages before generation. |
+| `validateUIMessages()` | `packages/server/src/routes/chat.ts` | Validates and normalizes the merged client and persisted message list against the tool contracts before rehydrating the conversation. |
+| `result.toUIMessageStreamResponse()` | `packages/server/src/routes/chat.ts` | Serializes the generation as a UI message stream response. It attaches session metadata (`mode`, `model`, duration, usage), persists finished messages to the database, prevents saving while tool calls are still pending, reports errors safely, and enqueues credit usage to Polar. |
+| `DefaultChatTransport` | `packages/cli/src/hooks/use-chat.ts` | Custom HTTP transport for chat requests. It injects the bearer auth header and trims each request to only the messages that need to be merged server-side. |
+| `lastAssistantMessageIsCompleteWithToolCalls` | `packages/cli/src/hooks/use-chat.ts` | Passed as `sendAutomaticallyWhen` to automatically continue the conversation once the assistant finishes issuing tool calls, which drives the agent loop. |
+| `UIMessage` (type) | `packages/server/src/routes/chat-validation.ts`, `packages/cli/src/hooks/use-chat.ts` | Types the chat message shape with NeoCode-specific metadata (mode, model, duration, usage) and strongly typed tool parts. |
+| `InferUITools` (type helper) | `packages/server/src/routes/chat-validation.ts`, `packages/cli/src/hooks/use-chat.ts` | Derives the UI tool part types directly from the shared tool contracts so client and server agree on tool shapes. |
+| `LanguageModel` (type) | `packages/server/src/lib/models.ts` | Types the provider model instance returned by `resolveChatModel` and passed to `streamText`. |
+| `LanguageModelUsage` (type) | `packages/server/src/routes/chat.ts`, `packages/server/src/routes/chat-validation.ts`, `packages/server/src/lib/credits.ts`, `packages/server/src/lib/credits.test.ts` | Types token usage so credit conversion (`calculateCreditsForUsage`) and message metadata share one billing-safe shape. |
+| `ProviderOptions` (type, from `@ai-sdk/provider-utils`) | `packages/server/src/lib/models.ts` | Types provider-specific options such as Anthropic extended thinking budgets and OpenAI reasoning effort, attached per model to the stream call. |
+
+### `@ai-sdk/react`
+
+| Function | Where | Purpose |
+| --- | --- | --- |
+| `useChat()` | `packages/cli/src/hooks/use-chat.ts` | React hook powering the terminal chat session. It owns message state, streaming `status`, and `error`; executes local tools inside `onToolCall` and reports results or errors with `addToolOutput()`; and exposes `sendMessage()`, `stop()`, and `messages` to the UI for both sending and interruption. |
+
+### `@ai-sdk/anthropic` and `@ai-sdk/openai`
+
+| Function | Where | Purpose |
+| --- | --- | --- |
+| `anthropic()` | `packages/server/src/lib/models.ts` | Provider factory that instantiates Claude models (`claude-opus-4-6`, `claude-sonnet-4-6`, `claude-haiku-4-5`) as `LanguageModel` instances with thinking enabled. |
+| `openai()` | `packages/server/src/lib/models.ts` | Provider factory that instantiates OpenAI models (`gpt-5.4`, `gpt-5.4-mini`, `gpt-5.4-nano`) as `LanguageModel` instances with a per-tier reasoning effort. |
+
+### `@ai-sdk/mcp`
+
+| Function / Type | Where | Purpose |
+| --- | --- | --- |
+| `createMCPClient()` | `packages/server/src/mcp/connect.ts` | Connects to configured MCP servers over either transport, with retry limits and an uncaught-error hook, returning a client handle. |
+| `Experimental_StdioMCPTransport` | `packages/server/src/mcp/connect.ts` | Spawns local MCP server processes over stdio with a sanitized inherited environment, forward-logged arguments, and stderr suppressed so noisy servers cannot deadlock the JSON-RPC pipe. |
+| `MCPClient` (type) | `packages/server/src/mcp/connect.ts`, `packages/server/src/mcp/runtime.ts` | Types the connected client `handle`. Its instance methods `listTools()`, `toolsFromDefinitions()`, and `close()` drive tool discovery, conversion into AI SDK tool definitions, and scoped cleanup of every client per request. |
+| `ListToolsResult` (type) | `packages/server/src/mcp/runtime.ts` | Types the raw tool definition list so tools can be filtered by the per-server access policy and the active PLAN/BUILD mode, capped per server, and summarized for the `/mcp` inspector. |
+
 ## Repository Layout
 
 | Path | Purpose |
