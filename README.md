@@ -122,6 +122,10 @@ cd path/to/project
 neocode
 ```
 
+<p align="center">
+  <img src="./.github/assets/neocode.jpeg" alt="NeoCode start screen in the terminal" width="100%" />
+</p>
+
 Common commands:
 
 | Command | Purpose |
